@@ -1,0 +1,10 @@
+{
+  "rechorus": {
+    "url": "https://github.com/THUwangcy/ReChorus",
+    "commit": "c164ec4303cc20ddcfbd1b57de366a481811d1e5"
+  },
+  "ssd4rec": {
+    "url": "https://github.com/ZhangYifeng1995/SSD4Rec",
+    "commit": "bdbfe5193f3a6697bb6ee0699ab43386d80c6198"
+  }
+}
