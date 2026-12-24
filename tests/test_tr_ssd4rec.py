@@ -1,5 +1,5 @@
 # -*- coding: UTF-8 -*-
-"""Contract tests for token-level single-vector repeat penalty (SSD4RecRepeatToken)."""
+"""Contract tests for token-level single-vector repeat penalty (TRSSD4Rec)."""
 
 import argparse
 import hashlib
@@ -17,10 +17,10 @@ sys.path.insert(0, str(ROOT / 'tests'))
 
 from models.sequential.SSD4Rec import pack_histories
 from models.sequential.SSD4RecRepeat import SSD4RecRepeat
-from models.sequential.SSD4RecRepeatToken import SSD4RecRepeatToken, repeat_token_support
+from models.sequential.TRSSD4Rec import TRSSD4Rec, repeat_token_support
 
 
-class RepeatTokenContracts(unittest.TestCase):
+class TRSSD4RecContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         torch.set_num_threads(1)
@@ -40,7 +40,7 @@ class RepeatTokenContracts(unittest.TestCase):
         cls.temp.cleanup()
 
     def build_model(self, **overrides):
-        parser = SSD4RecRepeatToken.parse_model_args(argparse.ArgumentParser())
+        parser = TRSSD4Rec.parse_model_args(argparse.ArgumentParser())
         args = parser.parse_args([
             '--repeat_reference', str(self.reference),
             '--repeat_reference_sha256', self.reference_sha,
@@ -56,7 +56,7 @@ class RepeatTokenContracts(unittest.TestCase):
         for k, v in options.items():
             setattr(args, k, v)
         torch.manual_seed(20261208)
-        return SSD4RecRepeatToken(args, SimpleNamespace(n_items=40, n_users=6)).eval()
+        return TRSSD4Rec(args, SimpleNamespace(n_items=40, n_users=6)).eval()
 
     def test_single_accidental_click_penalizes_only_that_token(self):
         # Early=[1,1,1], Recent=[1, 1, 1, 1, 3] -> only slot 4 (item 3) is an isolated outlier!
@@ -130,8 +130,8 @@ class RepeatTokenContracts(unittest.TestCase):
         self.assertNotEqual(model.repeat_token_penalty_raw.grad.item(), 0.0)
         self.assertTrue(torch.equal(before_table, model.repeat_reference_embedding))
 
-    def test_disabled_token_penalty_with_v1_gate_matches_repeat_v1_exactly(self):
-        # 2x2 factorial contract: repeat_token_enable=0 + token_plus_v1 must exactly equal SSD4RecRepeat
+    def test_disabled_token_penalty_matches_repeat_gate_exactly(self):
+        # 2x2 factorial contract: repeat_token_enable=0 + signed must exactly equal SSD4RecRepeat
         parser = SSD4RecRepeat.parse_model_args(argparse.ArgumentParser())
         args = parser.parse_args([
             '--repeat_reference', str(self.reference),
@@ -148,7 +148,7 @@ class RepeatTokenContracts(unittest.TestCase):
             setattr(args, k, v)
         torch.manual_seed(20261208)
         base = SSD4RecRepeat(args, SimpleNamespace(n_items=40, n_users=6)).eval()
-        tok = self.build_model(repeat_token_enable=0, repeat_gate_mode='token_plus_v1')
+        tok = self.build_model(repeat_token_enable=0, repeat_gate_mode='signed')
         tok.load_state_dict(base.state_dict(), strict=False)
 
         history = torch.tensor([[1, 1, 1, 1, 1, 1, 1, 3], [1, 1, 1, 2, 5, 2, 5, 0]], dtype=torch.long)

@@ -1,4 +1,4 @@
-"""Run the SSD4Rec course experiment from the repository root."""
+"""Train a baseline model from the repository root."""
 
 import argparse
 from datetime import datetime, timezone
@@ -118,8 +118,8 @@ def environment():
             'rechorus_base_commit': commit}
 
 
-def main():
-    args, cls = parse_args()
+def main(parse=parse_args, runner_class=CourseRunner):
+    args, cls = parse()
     os.environ['CUDA_VISIBLE_DEVICES'] = args.gpu
     torch.set_num_threads(args.torch_threads)
     torch.set_num_interop_threads(1)
@@ -185,7 +185,7 @@ def main():
             if phase != 'test' or args.mode == 'final':
                 dataset.prepare()
         logging.info('model=%s parameters=%d device=%s', args.model_name, model.count_variables(), args.device)
-        runner = CourseRunner(args)
+        runner = runner_class(args)
         if args.evaluate_from:
             source = Path(args.evaluate_from).resolve()
             source_metrics = json.loads((source / 'metrics.json').read_text(encoding='utf-8'))

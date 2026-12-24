@@ -7,22 +7,22 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'tests')]
-from test_ssd4rec_repeat_token import RepeatTokenContracts
+import test_tr_ssd4rec as tr
 from models.sequential.SSD4Rec import SSD4Rec, pack_histories
 from models.sequential.SSD4RecGated import split_packed_history
-from models.sequential.SSD4RecRepeatToken import repeat_token_support
+from models.sequential.TRSSD4Rec import repeat_token_support
 from utils.recent_window import select_recent_lengths
 
 
 class WindowContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        RepeatTokenContracts.setUpClass()
-        cls.factory = RepeatTokenContracts()
+        tr.TRSSD4RecContracts.setUpClass()
+        cls.factory = tr.TRSSD4RecContracts()
 
     @classmethod
     def tearDownClass(cls):
-        RepeatTokenContracts.tearDownClass()
+        tr.TRSSD4RecContracts.tearDownClass()
 
     def test_policy_threshold_ceil_caps_and_minimum_early(self):
         lengths = torch.tensor([1, 8, 14, 15, 16, 30, 50, 100])
@@ -57,7 +57,7 @@ class WindowContracts(unittest.TestCase):
 
     def test_short_rows_equal_baseline_in_mixed_batch_and_receive_no_gate_gradient(self):
         model = self.factory.build_model(window_mode='ratio', window_min_history=15,
-                                         window_min_early=5, repeat_gate_mode='token_plus_v1')
+                                         window_min_early=5, repeat_gate_mode='signed')
         lens = torch.tensor([3, 14, 15, 20])
         h = torch.ones((4, 20), dtype=torch.long)
         for row, length in enumerate(lens.tolist()):
@@ -85,7 +85,7 @@ class WindowContracts(unittest.TestCase):
 
     def test_long_rows_train_penalty_and_batch_segmentation_has_finite_gradients(self):
         model = self.factory.build_model(window_mode='ratio', window_min_history=15,
-                                         window_min_early=5, repeat_gate_mode='token_plus_v1').train()
+                                         window_min_early=5, repeat_gate_mode='signed').train()
         h = torch.ones((2, 20), dtype=torch.long)
         h[:, -1] = 3
         out = model(dict(history_items=h, lengths=torch.tensor([20, 20]), item_id=torch.tensor([[1, 3], [2, 1]])))

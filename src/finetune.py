@@ -1,5 +1,5 @@
 # -*- coding: UTF-8 -*-
-"""Warm-start runner for SSD4RecRepeatToken (supports both dev-only tune and final modes)."""
+"""Fine-tune SSD4Rec or one of the gated models from the same baseline."""
 
 import argparse
 import hashlib
@@ -9,15 +9,17 @@ import sys
 
 import torch
 
-import run_course as course
+import train
 from helpers.CourseRunner import CourseRunner
 from helpers.SeqReader import SeqReader
 
 
+MODELS = ('SSD4Rec', 'SSD4RecGated', 'SSD4RecRepeat', 'TRSSD4Rec')
+
+
 def create_model_class(name):
-    allowed = ('SSD4Rec', 'SSD4RecGated', 'SSD4RecRepeat', 'SSD4RecRepeatConstant', 'SSD4RecRepeatToken', 'SSD4RecRepeatInterest')
-    if name not in allowed:
-        raise ValueError(f'Expected one of {allowed}.')
+    if name not in MODELS:
+        raise ValueError(f'Expected one of {MODELS}.')
     base = getattr(importlib.import_module('models.sequential.' + name), name)
 
     class WarmStarted(base):
@@ -26,7 +28,7 @@ def create_model_class(name):
             if not args.warm_start:
                 return
             source = Path(args.warm_start).resolve()
-            if course.digest(source) != args.warm_start_sha256.lower():
+            if train.digest(source) != args.warm_start_sha256.lower():
                 raise ValueError('Warm-start checkpoint SHA256 mismatch.')
             state = torch.load(source, map_location='cpu', weights_only=True)
             current = self.state_dict()
@@ -52,7 +54,7 @@ def create_model_class(name):
             )
             output = Path(args.output_dir)
             if output.is_dir() and not (output / 'initial_state.json').exists():
-                course.write_json(output / 'initial_state.json', self.warm_start_evidence)
+                train.write_json(output / 'initial_state.json', self.warm_start_evidence)
 
     return WarmStarted
 
@@ -61,8 +63,8 @@ def parse_args():
     selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     selector.add_argument(
         '--model_name',
-        choices=['SSD4Rec', 'SSD4RecGated', 'SSD4RecRepeat', 'SSD4RecRepeatConstant', 'SSD4RecRepeatToken', 'SSD4RecRepeatInterest'],
-        default='SSD4RecRepeatToken',
+        choices=MODELS,
+        default='TRSSD4Rec',
     )
     selected, _ = selector.parse_known_args()
     cls = create_model_class(selected.model_name)
@@ -82,7 +84,7 @@ def parse_args():
     cls.parse_model_args(parser)
     parser.set_defaults(
         model_name=selected.model_name,
-        path=str(course.ROOT / 'data'),
+        path=str(train.ROOT / 'data'),
         epoch=10,
         batch_size=32,
         eval_batch_size=32,
@@ -104,7 +106,7 @@ def parse_args():
     if args.warm_start:
         if not args.warm_start_sha256:
             parser.error('--warm_start_sha256 is required when --warm_start is set.')
-        if args.model_name.startswith('SSD4RecRepeat'):
+        if args.model_name in ('SSD4RecRepeat', 'TRSSD4Rec'):
             if Path(args.repeat_reference).resolve() != Path(args.warm_start).resolve():
                 parser.error('Evidence and warm start must use the same baseline checkpoint.')
             if args.repeat_reference_sha256.lower() != args.warm_start_sha256.lower():
@@ -120,6 +122,4 @@ class SafeModeRunner(CourseRunner):
 
 
 if __name__ == '__main__':
-    course.CourseRunner = SafeModeRunner
-    course.parse_args = parse_args
-    sys.exit(course.main())
+    sys.exit(train.main(parse_args, SafeModeRunner))

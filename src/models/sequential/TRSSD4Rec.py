@@ -1,8 +1,7 @@
 # -*- coding: UTF-8 -*-
-"""Token-level single-vector isolation penalty for SSD4Rec early/recent fusion.
+"""TR-SSD4Rec: item-level reweighting followed by repeat-aware segment fusion.
 
-Instead of collectively penalizing the entire recent-k SSD representation h_r
-when an accidental click appears in the recent window, this module computes
+Before encoding, each recent item is scored independently. We compute
 per-token novelty n_i and per-token companion support r_i (from j != i within
 the recent window), yielding a token-specific isolation anomaly score:
 
@@ -11,7 +10,7 @@ the recent window), yielding a token-specific isolation anomaly score:
 Tokens with high novelty and low companion support are attenuated toward the
 learned mask embedding before BiSSD_layers. These are heuristic scores, not
 ground-truth noise labels; normal items may also receive attenuation.
-The original SSD4RecRepeat.py remains byte-for-byte unchanged.
+The signed gate then applies positive and negative corrections to the recent segment.
 """
 
 import math
@@ -32,7 +31,7 @@ def repeat_token_support(history_items, lengths, embedding, recent_k,
     """Compute both segment-level pair support and per-token isolation penalties.
 
     Returns a dict containing:
-        repeat_evidence:          [B, 1] global pair sum E (identical to v1)
+        repeat_evidence:          [B, 1] global pair sum E
         repeat_support:           [B, 1] global score r = 1 - exp(-E / tau)
         token_novelty:            [B, k] per-slot novelty n_i in [0, 1]
         token_companion_evidence: [B, k] per-slot companion evidence E_i (j != i)
@@ -95,7 +94,7 @@ def repeat_token_support(history_items, lengths, embedding, recent_k,
     recency_w = torch.pow(torch.tensor(rho, device=lengths.device, dtype=torch.float32), ages)
     weighted_novelty = recency_w * novelty
 
-    # 1. Global pair evidence (exact v1 compatibility)
+    # 1. Global pair evidence
     pairs = weighted_novelty[:, :, None] * weighted_novelty[:, None, :] * similarity
     evidence = pairs.triu(diagonal=1).sum(dim=(1, 2)).unsqueeze(-1)
     support = -torch.expm1(-evidence / tau)
@@ -121,7 +120,7 @@ def repeat_token_support(history_items, lengths, embedding, recent_k,
     )
 
 
-class SSD4RecRepeatToken(SSD4RecRepeat):
+class TRSSD4Rec(SSD4RecRepeat):
     """Token-level pre-SSD outlier attenuation on top of SSD4RecRepeat."""
 
     extra_log_args = SSD4RecRepeat.extra_log_args + [
@@ -144,9 +143,9 @@ class SSD4RecRepeatToken(SSD4RecRepeat):
         parser.add_argument('--repeat_token_target', choices=['mask', 'zero'], default='mask',
                             help='Interpolate penalized outlier embeddings toward mask token 0 or zero vector.')
         parser.add_argument('--repeat_gate_mode',
-                            choices=['token_plus_boost', 'token_only', 'token_plus_v1'],
-                            default='token_plus_boost',
-                            help='Segment gate policy after token-level outlier attenuation.')
+                            choices=['positive', 'none', 'signed'],
+                            default='signed',
+                            help='Repeat correction: signed (both terms), positive (boost only) or none.')
         parser.add_argument('--window_mode', choices=['fixed', 'ratio'], default='fixed')
         parser.add_argument('--window_ratio', type=float, default=0.2)
         parser.add_argument('--window_k_min', type=int, default=3)
@@ -175,6 +174,8 @@ class SSD4RecRepeatToken(SSD4RecRepeat):
         self.repeat_token_penalty_init = float(args.repeat_token_penalty_init)
         self.repeat_token_target = args.repeat_token_target
         self.repeat_gate_mode = args.repeat_gate_mode
+        if self.repeat_gate_mode not in ('positive', 'none', 'signed'):
+            raise ValueError('Unknown repeat gate mode.')
 
         init_g = self.repeat_token_penalty_init
         raw_g = init_g + math.log(-math.expm1(-init_g))
@@ -271,9 +272,9 @@ class SSD4RecRepeatToken(SSD4RecRepeat):
 
         base = self.temporal_gate_mlp(torch.cat((recent, early), dim=-1))
         support = evidence['repeat_support']
-        if self.repeat_gate_mode == 'token_only':
+        if self.repeat_gate_mode == 'none':
             correction = torch.zeros_like(distance)
-        elif self.repeat_gate_mode == 'token_plus_boost':
+        elif self.repeat_gate_mode == 'positive':
             # No collective segment penalty (-mu*d*(1-r)): single outliers are already
             # attenuated at token level; segment gate only boosts confirmed repeats.
             correction = distance * (F.softplus(self.repeat_positive_raw) * support)
