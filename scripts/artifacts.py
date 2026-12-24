@@ -1,10 +1,12 @@
 """Fetch pinned data or model parameters. Never replace a mismatched local file."""
 import argparse
 import hashlib
+from http.client import IncompleteRead
 import json
 from pathlib import Path
 import ssl
 from tempfile import TemporaryDirectory
+import time
 import urllib.request
 from zipfile import ZipFile
 
@@ -51,13 +53,18 @@ def fetch(path, url, expected, offline, grocery=False):
             pass
         else:
             context.load_verify_locations(certifi.where())
-        try:
-            with urllib.request.urlopen(url, timeout=90, context=context) as response, temp.open("wb") as out:
-                for chunk in iter(lambda: response.read(1024 * 1024), b""):
-                    out.write(chunk)
-        except OSError as exc:
-            raise OSError(f"Cannot download {url}. Place it at {path} and retry. {exc}") from exc
-        verify(temp, expected, grocery)
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(url, timeout=90, context=context) as response, temp.open("wb") as out:
+                    for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                        out.write(chunk)
+                verify(temp, expected, grocery)
+                break
+            except (OSError, ValueError, IncompleteRead) as exc:
+                if attempt == 2:
+                    raise OSError(f"Cannot download {url}. Place it at {path} and retry. {exc}") from exc
+                print(f"Retrying {path.name} ({attempt + 2}/3) ...", flush=True)
+                time.sleep(2 ** attempt)
         if not path.exists():
             temp.rename(path)
     return verify(path, expected, grocery)

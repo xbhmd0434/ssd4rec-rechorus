@@ -1,5 +1,7 @@
 """Check the inference entry point without downloading files or training."""
 import hashlib
+from http.client import IncompleteRead
+from io import BytesIO
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -56,6 +58,27 @@ class EvaluationTests(unittest.TestCase):
         path.write_bytes(b"a\nc\n")
         with self.assertRaises(ValueError):
             artifacts.verify(path, expected, grocery=True)
+
+    @patch("artifacts.time.sleep")
+    @patch("artifacts.urllib.request.urlopen")
+    def test_retry_only_commits_a_verified_file(self, request, sleep):
+        path = self.cache / "new.pt"
+        checksum = hashlib.sha256(b"complete").hexdigest()
+        request.side_effect = [BytesIO(b"part"), IncompleteRead(b""), BytesIO(b"complete")]
+        artifacts.fetch(path, "https://example.invalid/new.pt", checksum, offline=False)
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(path.read_bytes(), b"complete")
+        self.assertEqual(list(self.cache.iterdir()), [path])
+
+    @patch("artifacts.time.sleep")
+    @patch("artifacts.urllib.request.urlopen")
+    def test_retry_limit_leaves_no_partial_cache(self, request, sleep):
+        path = self.cache / "new.pt"
+        request.side_effect = [BytesIO(b"truncated") for _ in range(3)]
+        with self.assertRaises(OSError):
+            artifacts.fetch(path, "https://example.invalid/new.pt", "0" * 64, offline=False)
+        self.assertEqual(request.call_count, 3)
+        self.assertFalse(list(self.cache.iterdir()))
 
     def test_extension_study_configs(self):
         for ds, layers, norm, dropout in (("beauty", 1, 0, 0.4), ("kuairand", 2, 1, 0.2)):
