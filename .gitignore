@@ -16,3 +16,5 @@ results/
 outputs/
 log/
 model/
+data-source/
+checkpoints/

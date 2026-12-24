@@ -44,8 +44,25 @@ def summarize(path, group):
         print()
 
 
+def extensions(path):
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    print("Extension tests (one seed, 2024)")
+    print("dataset", "method", *METRICS, sep="\t")
+    for ds in ("beauty", "kuairand"):
+        group = [r for r in rows if r["dataset"] == ds and r["seed"] == "2024"]
+        scores = {r["method"]: float(r["NDCG@10"]) for r in group}
+        if len(group) != 2 or set(scores) != {"ssd4rec", "tr-ssd4rec"}:
+            raise ValueError(f"Incomplete extension records: {ds}")
+        for r in group:
+            print(ds, r["method"], *(f"{float(r[k]):.6f}" for k in METRICS), sep="\t")
+        print(f"TR-SSD4Rec vs ssd4rec: NDCG@10 {100*(scores['tr-ssd4rec']/scores['ssd4rec']-1):+.2f}%")
+    print()
+
+
 if __name__ == "__main__":
     print("Test results")
     summarize(ROOT / "benchmarks" / "test.csv", "method")
+    extensions(ROOT / "benchmarks" / "extensions.csv")
     print("Validation only")
     summarize(ROOT / "benchmarks" / "validation.csv", "variant")

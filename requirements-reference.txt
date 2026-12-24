@@ -5,3 +5,5 @@ einops==0.8.0
 tqdm==4.66.5
 scipy==1.14.1
 scikit-learn==1.5.2
+
+certifi

@@ -7,7 +7,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = {"grocery": "Grocery_and_Gourmet_Food", "ml1m": "ML_1MTOPK"}
+DATA = {"grocery": "Grocery_and_Gourmet_Food", "ml1m": "ML_1MTOPK",
+        "beauty": "Beauty", "kuairand": "KuaiRand"}
+EXTENSIONS = ("beauty", "kuairand")
 BASELINES = {"gru4rec": "GRU4Rec", "sasrec": "SASRec", "ssd4rec": "SSD4Rec"}
 # Each second-stage method starts from the same seed's SSD4Rec checkpoint.
 FINETUNING = {
@@ -27,7 +29,7 @@ def canonical_method(value):
     return ALIASES.get(value, value)
 
 
-def command(dataset, method, seed, backend, gpu, execute=False):
+def settings(dataset, method, seed, backend, gpu, execute=False, reference=None):
     ml = dataset == "ml1m"
     phase2 = method in FINETUNING
     out = ROOT / "results" / backend / dataset / str(seed)
@@ -47,8 +49,15 @@ def command(dataset, method, seed, backend, gpu, execute=False):
     else:
         cfg.update(num_layers=2 if ml else 1, norm_embedding=int(ml),
                    ssd_backend=backend, ssd_triton_precision="tf32x3")
+    if dataset in EXTENSIONS:
+        if method not in ("ssd4rec", "tr-ssd4rec"):
+            raise SystemExit("The extension study compares ssd4rec and tr-ssd4rec only.")
+        kuai = dataset == "kuairand"
+        cfg.update(emb_size=256, batch_size=1024, eval_batch_size=512, maskratio=0.2,
+                   norm_embedding=int(kuai), num_layers=2 if kuai else 1,
+                   lr=0.0003 if phase2 else 0.001, dropout=0.2 if kuai else 0.4)
     if phase2:
-        checkpoint = out / "ssd4rec" / "best.pt"
+        checkpoint = reference or out / "ssd4rec" / "best.pt"
         if execute and not checkpoint.is_file():
             raise SystemExit("Run ssd4rec with this dataset, backend and seed first.")
         digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest() if checkpoint.is_file() else "PREVIEW"
@@ -64,7 +73,12 @@ def command(dataset, method, seed, backend, gpu, execute=False):
             if ml:
                 # Match the recorded config. The fixed window uses recent_k, not this ratio.
                 cfg["window_ratio"] = 0.1
-    runner = "finetune.py" if phase2 else "train.py"
+    return cfg
+
+
+def command(dataset, method, seed, backend, gpu, execute=False):
+    cfg = settings(dataset, method, seed, backend, gpu, execute)
+    runner = "finetune.py" if method in FINETUNING else "train.py"
     return [sys.executable, "-B", str(ROOT / "src" / runner),
             *(x for k, v in cfg.items() for x in ("--" + k, str(v)))]
 

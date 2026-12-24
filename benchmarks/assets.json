@@ -1,0 +1,73 @@
+{
+  "release": "course-weights-1",
+  "splits": {
+    "grocery": {
+      "train": "026610b38a04930b84468cd6a7407ec9de52393d42eff910d9783856f21adaa6",
+      "dev": "524aeba840c7170281902406f394071bb8d4d8ffc4185d80ed7d1bc3ab03de32",
+      "test": "9d5591a373a17575f2988f5b5951fa5027fb695c53ce0f857f9497168db51f20"
+    },
+    "ml1m": {
+      "train": "3d4c0e7335f71d2a0abd1aa7cf02b0d9d188745fd4dfbeb5be8742bf1338ea7c",
+      "dev": "7f32378cb434d3e92fb2f4f7b2199f7554abcf61673c8bb5aa69483d1f8e9b20",
+      "test": "1392ef8f9b3be8f3c5ef242460a9790f009a41c65b8189f14cac5d5b77d50513"
+    },
+    "beauty": {
+      "train": "1e8a99e01ab85a16b0d8911589eafc2bbf5bac82149bd45a540ebb75734f7cfa",
+      "dev": "59dea74d703cdf215b6989d043b6462600a356b98edfe0582d8c95e074cc292b",
+      "test": "b379361198fa59b6d01f8d56fd42fe8c1ed6de645612bb38e308a62cb2cf7a6e"
+    },
+    "kuairand": {
+      "train": "0e7112137ed0b3bcb365f6e51eb7099ad11bb1c9bca5d21cb1f7ff4061bdcc7a",
+      "dev": "879db6e449c31a7d303f6e38f972cba9f51b74c04e8183f2f02c40ee61e8f0f9",
+      "test": "d5fd2bd06270f40490b462a062755d897f07cd1554f67cc54756e229d5472d61"
+    }
+  },
+  "packages": {
+    "beauty": {
+      "sha256": "b9c715b36f178bc292fd1f47eafdce963d44674cc69f3ac56c58b203a6c74abf",
+      "splits": {
+        "train": "adfdbda0dc13370c5347d0852fd8490e465573a22244d14991bfc29659edb865",
+        "dev": "0cb4cf4a4728ebbad237446fa31947db3bdbd4c0adcab7dd8d594b2bcb8194be",
+        "test": "d3b4ae47877fccac82d7ca88248fdf8e45f95efaca75e6a3be8a1dbf616935bd"
+      }
+    },
+    "kuairand": {
+      "sha256": "2cafe5c7f0dedead50e043e5e40589267220e53ba85221568022f2da88e595ae",
+      "splits": {
+        "train": "59350152075ee604e578e677ab06f0a950d4375e89315e1481a84a6a1df7171c",
+        "dev": "72ec3e3f14c1c357c88e0860b31c15861c0386a514cfb9dfdd90ec6d45ac0586",
+        "test": "9d00a54defbee0f88b76151f7d4f2556fc2b957d5e5098d9524fdabb8fb72976"
+      }
+    }
+  },
+  "published": {
+    "grocery-gru4rec-2024.pt": "36f486005df193b63b271532a4262b327f22104f5e827eb381430a2170b222e8",
+    "grocery-sasrec-2024.pt": "bd48f3e748c4affc1b83d29032c6033240acc2e62b2bae3277833602a76014dd",
+    "grocery-ssd4rec-2024.pt": "975a63ddaf47a1e4c09633df740b80145cce534a07a768e7600fcd8f34c7b198",
+    "grocery-tr-ssd4rec-2024.pt": "1361f5b486e9dde68acfbe53e52f80a55db5106a10ce48d60a01c5f2cb82e935",
+    "grocery-gru4rec-2025.pt": "789de796df2759da467c416c7deb232333f75068c831d6998d9edfafa971bfed",
+    "grocery-sasrec-2025.pt": "4a38ae27b3e4c178252fc1a265b135ce2e6e0483943856af366e3285e0da5ab7",
+    "grocery-ssd4rec-2025.pt": "abe8fd3234a04e35dc82eabd19e794fd1296560e3c43fde1d3528f9e8e9f8ab6",
+    "grocery-tr-ssd4rec-2025.pt": "64d5a954ca6a9958d78ef61063ed18b41505ee0f1101efedaa39004d69c24b46",
+    "grocery-gru4rec-2026.pt": "89a66d98ecf7817bc6aed57281cb131c065f0ec5eba4b2ea4961aef748fef48a",
+    "grocery-sasrec-2026.pt": "3f74b9dd86de4b06f5e25e407dda1215e23465043b58253835fcd81fd0987c0b",
+    "grocery-ssd4rec-2026.pt": "b84c90277ba5cfda0d3190adc733fedac92a007ddbd82b7e34bf6840925cbca9",
+    "grocery-tr-ssd4rec-2026.pt": "d9c12e16395c70801de68691c8cc4406993e30de34ae4b5e0a9814dfe9873cac",
+    "ml1m-gru4rec-2024.pt": "f7fee9c31fec9fcc2f3445f58d7c22ba861f09315c8f58fe261882d4b3a3c81c",
+    "ml1m-sasrec-2024.pt": "3bf23b86a3a782b084791b7bfeb9770987b1abc318096f4de5857d3bc69099d2",
+    "ml1m-ssd4rec-2024.pt": "11ffd66c719e642e5e72a75bfa6859fe81f52b7bde3615b64e9990f174fa5bcb",
+    "ml1m-tr-ssd4rec-2024.pt": "b6c927ee24627418e67738cca365e7698b70b592796adf2f1de6044a62414bf7",
+    "ml1m-gru4rec-2025.pt": "e073902323927523329cea4012fd2cbd35a200c60778767a50e4aa87c7e3a3ea",
+    "ml1m-sasrec-2025.pt": "30f97ab09aaaa03fa6eb2573534148976a7ebe211fa6b253974002ca70a5d691",
+    "ml1m-ssd4rec-2025.pt": "f71ae9a83011a0dac2e74a4db52deb15eae397ed85340b72184b7bf699ab8cde",
+    "ml1m-tr-ssd4rec-2025.pt": "f82ac767d88930e5f2c76babbee49ebf240b3b9ec267b47405cfad67ba0c3d64",
+    "ml1m-gru4rec-2026.pt": "5858d632090e48378bc41ee67f83f700dda8819ff22fdbf0e1119740c9e180cd",
+    "ml1m-sasrec-2026.pt": "2f96e52aa3376f6f3cdb0c5f85b400dc85edb16e58d8221f7997c7b626165356",
+    "ml1m-ssd4rec-2026.pt": "c482f1705e7d0962c609178b7667a97ec3cefb38bae5c7341d658ae4aaa31641",
+    "ml1m-tr-ssd4rec-2026.pt": "dcaf744cb9ef21633f43768664d0f77a16d2a81c0979067161ac52772dabd65e",
+    "beauty-ssd4rec-2024.pt": "86f2dbb8f2cc65135a45a54077f0536e6c117f21213c3db717732c3eaa3c2678",
+    "beauty-tr-ssd4rec-2024.pt": "14da6485cb9bcb5bf8f7c18d3dcf55edfa3526aaa6f785e134ba4c2e6c018acf",
+    "kuairand-ssd4rec-2024.pt": "e165d7d04cbe85d730d5d8b26ad122b3b431c55d13b8eda55a335f0afdbe58c1",
+    "kuairand-tr-ssd4rec-2024.pt": "b630107d296d8fe4e9d3d8355d1728f0ee9562568c7b42e8111298b37bc96625"
+  }
+}

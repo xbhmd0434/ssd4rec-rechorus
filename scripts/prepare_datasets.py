@@ -323,10 +323,8 @@ def smoke_subset(name: str, frames: dict[str, pd.DataFrame], parent_manifest: di
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     default_archive = ROOT / "data/raw/ml-1m.zip"
-    if not default_archive.is_file():
-        default_archive = ROOT.parent / "outputs/researchwrite/ssd4rec/sources/rechorus_audit/ml-1m-source.zip"
     parser.add_argument("--ml1m-zip", type=Path, default=default_archive,
-                        help="MovieLens source zip; defaults to project data/raw/ml-1m.zip, then the original workspace archive")
+                        help="MovieLens source zip; defaults to project data/raw/ml-1m.zip")
     parser.add_argument("--data-root", type=Path, default=ROOT / "data")
     parser.add_argument("--smoke-users", type=int, default=128)
     parser.add_argument("--smoke-seed", type=int, default=2024)
