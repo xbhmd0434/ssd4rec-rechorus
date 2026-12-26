@@ -106,11 +106,15 @@ def parse_args():
     if args.warm_start:
         if not args.warm_start_sha256:
             parser.error('--warm_start_sha256 is required when --warm_start is set.')
-        if args.model_name in ('SSD4RecRepeat', 'TRSSD4Rec'):
+        if getattr(args, 'reference_mode', None) == 'frozen':
+            if not args.repeat_reference or not args.repeat_reference_sha256:
+                parser.error('Frozen evidence requires the paired reference and its SHA-256.')
             if Path(args.repeat_reference).resolve() != Path(args.warm_start).resolve():
                 parser.error('Evidence and warm start must use the same baseline checkpoint.')
             if args.repeat_reference_sha256.lower() != args.warm_start_sha256.lower():
                 parser.error('Evidence and warm-start hashes must match.')
+    if args.model_name == 'TRSSD4Rec' and not args.warm_start:
+        parser.error('TR-SSD4Rec training requires a baseline warm start.')
     return args, cls
 
 

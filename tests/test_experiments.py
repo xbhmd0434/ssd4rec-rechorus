@@ -28,7 +28,7 @@ class ExperimentTests(unittest.TestCase):
         groups = read_runs(ROOT / "benchmarks" / "test.csv", "method")
         self.assertEqual({name for ds, name in groups if ds == "grocery"}, set(experiment.MODELS))
         self.assertEqual({name for ds, name in groups if ds == "ml1m"},
-                         {"gru4rec", "sasrec", "ssd4rec", "ssd4rec-continue", "tr-ssd4rec"})
+                         {"gru4rec", "sasrec", "ssd4rec", "ssd4rec-continue", "tr-ssd4rec", "tr-ssd4rec-frozen"})
         for (dataset, method), rows in groups.items():
             for row in rows:
                 cmd = experiment.command(dataset, method, int(row["seed"]), "mamba2", "0")
@@ -59,7 +59,10 @@ class ExperimentTests(unittest.TestCase):
         for name in experiment.FINETUNING:
             cfg = self.config(name, execute=True)
             self.assertEqual(Path(cfg["--warm_start"]), path)
-            if name not in {"ssd4rec-continue", "mlp-gate"}:
+            if name == "tr-ssd4rec":
+                self.assertEqual(cfg["--reference_mode"], "dynamic_detach")
+                self.assertNotIn("--repeat_reference", cfg)
+            elif name not in {"ssd4rec-continue", "mlp-gate"}:
                 self.assertEqual(cfg["--repeat_reference"], cfg["--warm_start"])
                 self.assertEqual(cfg["--repeat_reference_sha256"], cfg["--warm_start_sha256"])
         with self.assertRaisesRegex(SystemExit, "Output exists"):

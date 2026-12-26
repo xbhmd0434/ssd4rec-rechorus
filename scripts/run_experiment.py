@@ -18,11 +18,12 @@ FINETUNING = {
     "positive-gate": "TRSSD4Rec",
     "repeat-gate": "SSD4RecRepeat",
     "weighted-positive": "TRSSD4Rec",
+    "tr-ssd4rec-frozen": "TRSSD4Rec",
     "tr-ssd4rec": "TRSSD4Rec",
 }
 MODELS = BASELINES | FINETUNING
 # Accept the original report's short labels without exposing them as new runs.
-ALIASES = {"continue": "ssd4rec-continue", "v1": "repeat-gate", "token": "tr-ssd4rec"}
+ALIASES = {"continue": "ssd4rec-continue", "v1": "repeat-gate", "token": "tr-ssd4rec-frozen"}
 
 
 def canonical_method(value):
@@ -50,8 +51,8 @@ def settings(dataset, method, seed, backend, gpu, execute=False, reference=None)
         cfg.update(num_layers=2 if ml else 1, norm_embedding=int(ml),
                    ssd_backend=backend, ssd_triton_precision="tf32x3")
     if dataset in EXTENSIONS:
-        if method not in ("ssd4rec", "tr-ssd4rec"):
-            raise SystemExit("The extension study compares ssd4rec and tr-ssd4rec only.")
+        if method not in ("ssd4rec", "tr-ssd4rec", "tr-ssd4rec-frozen"):
+            raise SystemExit("The extension study covers SSD4Rec and both TR variants.")
         kuai = dataset == "kuairand"
         cfg.update(emb_size=256, batch_size=1024, eval_batch_size=512, maskratio=0.2,
                    norm_embedding=int(kuai), num_layers=2 if kuai else 1,
@@ -64,11 +65,13 @@ def settings(dataset, method, seed, backend, gpu, execute=False, reference=None)
         cfg.update(warm_start=checkpoint, warm_start_sha256=digest)
         if model != "SSD4Rec":
             cfg.update(temporal_gate="dynamic", temporal_use_distance=0, recent_k=5)
-        if model in ("SSD4RecRepeat", "TRSSD4Rec"):
-            cfg.update(repeat_reference=checkpoint, repeat_reference_sha256=digest)
+        if method == "tr-ssd4rec":
+            cfg.update(reference_mode="dynamic_detach")
+        elif model in ("SSD4RecRepeat", "TRSSD4Rec"):
+            cfg.update(reference_mode="frozen", repeat_reference=checkpoint, repeat_reference_sha256=digest)
         if model == "TRSSD4Rec":
             cfg.update(repeat_token_enable=int(method != "positive-gate"),
-                       repeat_gate_mode="signed" if method == "tr-ssd4rec" else "positive",
+                       repeat_gate_mode="signed" if method in ("tr-ssd4rec", "tr-ssd4rec-frozen") else "positive",
                        repeat_token_target="mask", window_mode="fixed", window_min_history=0)
             if ml:
                 # Match the recorded config. The fixed window uses recent_k, not this ratio.

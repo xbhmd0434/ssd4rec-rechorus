@@ -24,7 +24,10 @@ class EvaluationTests(unittest.TestCase):
     def test_matching_report_rows(self):
         rows = evaluate.select("all", "all", "all")
         self.assertEqual(len(rows), 28)
-        expected = {f"{r['dataset']}-{r['method']}-{r['seed']}.pt" for r in rows}
+        controls = evaluate.select("all", evaluate.CONTROL, "all")
+        self.assertEqual(len(controls), 8)
+        rows.extend(controls)
+        expected = {artifacts.checkpoint_name(r['dataset'], r['method'], r['seed']) for r in rows}
         self.assertEqual(expected, set(artifacts.MANIFEST["published"]))
         self.assertEqual(len(rows), len(expected))
         for ds in ("beauty", "kuairand"):
@@ -89,6 +92,17 @@ class EvaluationTests(unittest.TestCase):
                 self.assertEqual((cfg["emb_size"], cfg["history_max"]), (256, 50))
                 if method == "tr-ssd4rec":
                     self.assertEqual(cfg["repeat_gate_mode"], "signed")
-                    self.assertEqual(cfg["repeat_reference"], cfg["warm_start"])
+                    self.assertEqual(cfg["reference_mode"], "dynamic_detach")
+                    self.assertNotIn("repeat_reference", cfg)
             with self.assertRaises(SystemExit):
                 settings(ds, "sasrec", 2024, "torch", "")
+
+    def test_control_never_shadows_current_checkpoint(self):
+        with patch.object(artifacts, "fetch") as download:
+            for method, tag, label in (("tr-ssd4rec", "course-weights-2", "tr-ssd4rec-dynamic"),
+                                       (evaluate.CONTROL, "course-weights-1", "tr-ssd4rec")):
+                artifacts.checkpoint(self.cache, "ml1m", method, 2025)
+                path, url, sha, _ = download.call_args.args
+                self.assertEqual(path.name, f"ml1m-{label}-2025.pt")
+                self.assertTrue(url.endswith(f"/{tag}/{path.name}"))
+                self.assertEqual(sha, artifacts.MANIFEST["published"][path.name])

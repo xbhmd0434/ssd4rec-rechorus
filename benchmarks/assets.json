@@ -68,6 +68,15 @@
     "beauty-ssd4rec-2024.pt": "86f2dbb8f2cc65135a45a54077f0536e6c117f21213c3db717732c3eaa3c2678",
     "beauty-tr-ssd4rec-2024.pt": "14da6485cb9bcb5bf8f7c18d3dcf55edfa3526aaa6f785e134ba4c2e6c018acf",
     "kuairand-ssd4rec-2024.pt": "e165d7d04cbe85d730d5d8b26ad122b3b431c55d13b8eda55a335f0afdbe58c1",
-    "kuairand-tr-ssd4rec-2024.pt": "b630107d296d8fe4e9d3d8355d1728f0ee9562568c7b42e8111298b37bc96625"
-  }
+    "kuairand-tr-ssd4rec-2024.pt": "b630107d296d8fe4e9d3d8355d1728f0ee9562568c7b42e8111298b37bc96625",
+    "grocery-tr-ssd4rec-dynamic-2024.pt": "37a1994d406cfabe6999071269c24b8d5b1a0e8a209e28d2b53b4fa34b030a45",
+    "grocery-tr-ssd4rec-dynamic-2025.pt": "8b8a7562fe7ea9d8649f0763d7877856c8e263915f957c056ae6380e1a1b70c6",
+    "grocery-tr-ssd4rec-dynamic-2026.pt": "9e3d9d6a8afff746736fd0fb4e7dea0fd229f3223a62b685cc72dd4a919d50bf",
+    "ml1m-tr-ssd4rec-dynamic-2024.pt": "9218c01e80d3db19ab318d90f088ee3fb158cbd9c687c09f70ec702ffb9253ab",
+    "ml1m-tr-ssd4rec-dynamic-2025.pt": "6dea40b6068168902ee76e4589a4bf5a706d9936b94c1973fe3d0b5573e34e43",
+    "ml1m-tr-ssd4rec-dynamic-2026.pt": "669c80fa8ca54113b2b5bb7c1c530bf4e02798a74dbd6018449fda3d93f8ada2",
+    "beauty-tr-ssd4rec-dynamic-2024.pt": "2cade13e44edd7c63fe4798898fee9771580d2cde216fa3d892b238a0b9aa3f7",
+    "kuairand-tr-ssd4rec-dynamic-2024.pt": "79ff28ff241197231229424924268494bd73fcf09068e16131e1c9ab2938edab"
+  },
+  "dynamic_release": "course-weights-2"
 }

@@ -42,7 +42,7 @@ class TRSSD4RecContracts(unittest.TestCase):
     def build_model(self, **overrides):
         parser = TRSSD4Rec.parse_model_args(argparse.ArgumentParser())
         args = parser.parse_args([
-            '--repeat_reference', str(self.reference),
+            '--reference_mode', 'frozen', '--repeat_reference', str(self.reference),
             '--repeat_reference_sha256', self.reference_sha,
         ])
         options = dict(
@@ -134,7 +134,7 @@ class TRSSD4RecContracts(unittest.TestCase):
         # 2x2 factorial contract: repeat_token_enable=0 + signed must exactly equal SSD4RecRepeat
         parser = SSD4RecRepeat.parse_model_args(argparse.ArgumentParser())
         args = parser.parse_args([
-            '--repeat_reference', str(self.reference),
+            '--reference_mode', 'frozen', '--repeat_reference', str(self.reference),
             '--repeat_reference_sha256', self.reference_sha,
         ])
         options = dict(

@@ -13,7 +13,8 @@ from zipfile import ZipFile
 from run_experiment import DATA, ROOT, EXTENSIONS
 
 MANIFEST = json.loads((ROOT / "benchmarks/assets.json").read_text(encoding="utf-8"))
-RELEASE = "https://github.com/xbhmd0434/ssd4rec-rechorus/releases/download/" + MANIFEST["release"]
+DOWNLOAD = "https://github.com/xbhmd0434/ssd4rec-rechorus/releases/download/"
+RELEASE = DOWNLOAD + MANIFEST["release"]
 GROCERY = ("https://raw.githubusercontent.com/THUwangcy/ReChorus/"
            "c164ec4303cc20ddcfbd1b57de366a481811d1e5/data/Grocery_and_Gourmet_Food")
 AUTHOR = ("https://raw.githubusercontent.com/ZhangYifeng1995/SSD4Rec/"
@@ -70,11 +71,18 @@ def fetch(path, url, expected, offline, grocery=False):
     return verify(path, expected, grocery)
 
 
+def checkpoint_name(ds, method, seed):
+    # Preserve old cache names for the frozen controls.
+    label = {"tr-ssd4rec": "tr-ssd4rec-dynamic", "tr-ssd4rec-frozen": "tr-ssd4rec"}.get(method, method)
+    return f"{ds}-{label}-{seed}.pt"
+
+
 def checkpoint(directory, ds, method, seed, offline=False):
-    key = f"{ds}-{method}-{seed}.pt"
+    key = checkpoint_name(ds, method, seed)
     expected = MANIFEST["published"].get(key)
     if expected:
-        return fetch(directory / key, f"{RELEASE}/{key}", expected, offline)
+        release = DOWNLOAD + MANIFEST["dynamic_release"] if method == "tr-ssd4rec" else RELEASE
+        return fetch(directory / key, f"{release}/{key}", expected, offline)
     raise ValueError(f"No matching experiment for {key}")
 
 

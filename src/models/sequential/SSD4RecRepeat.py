@@ -1,6 +1,6 @@
 """Repeated-interest evidence for the SSD4Rec early/recent fusion gate.
 
-Evidence uses a frozen item table and unmasked, prediction-time history only.
+Evidence uses detached current vectors or a frozen control and unmasked, prediction-time history only.
 The original gated model and its data collator remain unchanged.
 """
 
@@ -42,7 +42,7 @@ def repeat_support(history_items, lengths, embedding, recent_k, rho=0.8, tau=2.0
     valid = positions < lengths[:, None]
     ids = history_items.long()
     if torch.any(valid & ((ids < 0) | (ids >= embedding.shape[0]))):
-        raise ValueError('History item is outside the frozen evidence vocabulary.')
+        raise ValueError('History item is outside the item vocabulary.')
     ids = torch.where(valid, ids, torch.zeros_like(ids))
     vectors = F.embedding(ids, embedding).float()
     known = valid & (ids != 0) & (vectors.norm(dim=-1) > 1e-8)
@@ -97,14 +97,15 @@ def _raw_histories(feed):
 
 class SSD4RecRepeat(SSD4RecGated):
     extra_log_args = SSD4RecGated.extra_log_args + [
-        'repeat_reference', 'repeat_reference_sha256', 'repeat_rho',
+        'reference_mode', 'repeat_reference', 'repeat_reference_sha256', 'repeat_rho',
         'repeat_tau', 'repeat_strength_init']
 
     @staticmethod
     def parse_model_args(parser):
         parser = SSD4RecGated.parse_model_args(parser)
-        parser.add_argument('--repeat_reference', required=True)
-        parser.add_argument('--repeat_reference_sha256', required=True)
+        parser.add_argument('--reference_mode', choices=['dynamic_detach', 'frozen'], default='frozen')
+        parser.add_argument('--repeat_reference', default='')
+        parser.add_argument('--repeat_reference_sha256', default='')
         parser.add_argument('--repeat_rho', type=float, default=0.8)
         parser.add_argument('--repeat_tau', type=float, default=2.0)
         parser.add_argument('--repeat_strength_init', type=float, default=1.0)
@@ -120,6 +121,22 @@ class SSD4RecRepeat(SSD4RecGated):
             raise ValueError('repeat_tau must be positive.')
         if not math.isfinite(args.repeat_strength_init) or args.repeat_strength_init <= 0:
             raise ValueError('repeat_strength_init must be positive.')
+        super().__init__(args, corpus)
+        self.reference_mode = args.reference_mode
+        if self.reference_mode == 'frozen':
+            self._load_reference(args, corpus)
+        elif args.repeat_reference or args.repeat_reference_sha256:
+            raise ValueError('Dynamic evidence uses the current item table only.')
+        self._init_strengths(args)
+
+    def evidence_embedding(self):
+        if self.reference_mode == 'dynamic_detach':
+            return self.item_embedding.weight.detach()
+        return self.repeat_reference_embedding
+
+    def _load_reference(self, args, corpus):
+        if not args.repeat_reference or not args.repeat_reference_sha256:
+            raise ValueError('Frozen evidence requires a reference checkpoint and SHA-256.')
         reference = Path(args.repeat_reference)
         actual_sha = hashlib.sha256(reference.read_bytes()).hexdigest()
         if actual_sha != args.repeat_reference_sha256.lower():
@@ -130,8 +147,9 @@ class SSD4RecRepeat(SSD4RecGated):
             raise ValueError('Frozen evidence vocabulary or embedding width differs.')
         if not frozen.is_floating_point() or not torch.isfinite(frozen).all():
             raise ValueError('Frozen evidence embedding must contain finite floating-point values.')
-        super().__init__(args, corpus)
         self.register_buffer('repeat_reference_embedding', frozen.detach().float().clone())
+
+    def _init_strengths(self, args):
         initial = args.repeat_strength_init + math.log(-math.expm1(-args.repeat_strength_init))
         self.repeat_positive_raw = nn.Parameter(torch.tensor(initial))
         self.repeat_negative_raw = nn.Parameter(torch.tensor(initial))
@@ -139,7 +157,7 @@ class SSD4RecRepeat(SSD4RecGated):
     def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict,
                               missing_keys, unexpected_keys, error_msgs):
         key = prefix + 'repeat_reference_embedding'
-        if key in state_dict and not torch.equal(state_dict[key].detach().cpu(), self.repeat_reference_embedding.detach().cpu()):
+        if self.reference_mode == 'frozen' and key in state_dict and not torch.equal(state_dict[key].detach().cpu(), self.repeat_reference_embedding.detach().cpu()):
             error_msgs.append('Checkpoint frozen evidence table differs from the hash-bound reference.')
         super()._load_from_state_dict(state_dict, prefix, local_metadata, strict,
                                      missing_keys, unexpected_keys, error_msgs)
@@ -147,7 +165,7 @@ class SSD4RecRepeat(SSD4RecGated):
     def forward(self, feed_dict):
         self.check_list = []
         histories, lengths = _raw_histories(feed_dict)
-        evidence = repeat_support(histories, lengths, self.repeat_reference_embedding,
+        evidence = repeat_support(histories, lengths, self.evidence_embedding(),
                                   self.recent_k, self.repeat_rho, self.repeat_tau)
         packed = feed_dict if 'flat_items' in feed_dict else pack_histories(
             histories, lengths, mask_ratio=self.maskratio, training=self.training)

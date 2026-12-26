@@ -59,7 +59,7 @@ def repeat_token_support(history_items, lengths, embedding, recent_k,
     valid = positions < lengths[:, None]
     ids = history_items.long()
     if torch.any(valid & ((ids < 0) | (ids >= embedding.shape[0]))):
-        raise ValueError('History item is outside the frozen evidence vocabulary.')
+        raise ValueError('History item is outside the item vocabulary.')
 
     ids = torch.where(valid, ids, torch.zeros_like(ids))
     vectors = F.embedding(ids, embedding).float()
@@ -134,6 +134,7 @@ class TRSSD4Rec(SSD4RecRepeat):
     @staticmethod
     def parse_model_args(parser):
         parser = SSD4RecRepeat.parse_model_args(parser)
+        parser.set_defaults(reference_mode='dynamic_detach')
         parser.add_argument('--repeat_token_enable', type=int, choices=[0, 1], default=1,
                             help='1 enables pre-SSD per-token isolation attenuation; 0 disables it (for 2x2 ablation).')
         parser.add_argument('--repeat_token_tau', type=float, default=1.0,
@@ -231,7 +232,7 @@ class TRSSD4Rec(SSD4RecRepeat):
         evidence = repeat_token_support(
             histories,
             lengths,
-            self.repeat_reference_embedding,
+            self.evidence_embedding(),
             recent_k,
             rho=self.repeat_rho,
             tau=self.repeat_tau,

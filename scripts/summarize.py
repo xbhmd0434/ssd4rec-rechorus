@@ -36,7 +36,7 @@ def summarize(path, group):
             print(ds, name, *averages, *epochs, sep="\t")
         if test:
             scores = [float(row["NDCG@10"]) for row in runs[dataset, "tr-ssd4rec"]]
-            for ref in ("ssd4rec", "ssd4rec-continue"):
+            for ref in ("ssd4rec", "ssd4rec-continue", "tr-ssd4rec-frozen"):
                 baseline = [float(row["NDCG@10"]) for row in runs[dataset, ref]]
                 gain = 100 * (mean(scores) / mean(baseline) - 1)
                 wins = sum(a > b for a, b in zip(scores, baseline))
@@ -52,7 +52,7 @@ def extensions(path):
     for ds in ("beauty", "kuairand"):
         group = [r for r in rows if r["dataset"] == ds and r["seed"] == "2024"]
         scores = {r["method"]: float(r["NDCG@10"]) for r in group}
-        if len(group) != 2 or set(scores) != {"ssd4rec", "tr-ssd4rec"}:
+        if len(group) != 3 or set(scores) != {"ssd4rec", "tr-ssd4rec", "tr-ssd4rec-frozen"}:
             raise ValueError(f"Incomplete extension records: {ds}")
         for r in group:
             print(ds, r["method"], *(f"{float(r[k]):.6f}" for k in METRICS), sep="\t")

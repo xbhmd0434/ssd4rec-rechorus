@@ -6,11 +6,12 @@ from pathlib import Path
 from statistics import mean
 import sys
 
-from artifacts import MANIFEST, checkpoint, ensure_data
+from artifacts import MANIFEST, checkpoint, checkpoint_name, ensure_data
 from run_experiment import DATA, ROOT, settings
 from summarize import METRICS
 
 MODELS = ("gru4rec", "sasrec", "ssd4rec", "tr-ssd4rec")
+CONTROL = "tr-ssd4rec-frozen"
 
 
 def select(dataset, method, seed):
@@ -22,11 +23,13 @@ def select(dataset, method, seed):
     selected = []
     for row in rows:
         ds, model, run = row["dataset"], row["method"], row["seed"]
-        if model not in MODELS or dataset not in ("all", ds):
+        if model not in MODELS and not (method == model == CONTROL):
+            continue
+        if dataset not in ("all", ds):
             continue
         if method not in ("all", model) or seed not in ("all", run):
             continue
-        key = f"{ds}-{model}-{run}.pt"
+        key = checkpoint_name(ds, model, run)
         if key not in MANIFEST["published"]:
             raise ValueError(f"Missing checkpoint in manifest: {key}")
         selected.append(row)
@@ -42,7 +45,7 @@ def evaluate(row, corpus, opts):
 
     ds, method, seed = row["dataset"], row["method"], int(row["seed"])
     path = checkpoint(opts.weights, ds, method, seed, opts.offline)
-    ref = checkpoint(opts.weights, ds, "ssd4rec", seed, opts.offline) if method == "tr-ssd4rec" else None
+    ref = checkpoint(opts.weights, ds, "ssd4rec", seed, opts.offline) if method == CONTROL else None
     cfg = settings(ds, method, seed, opts.backend, "", reference=ref)
     name = cfg["model_name"]
     cls = getattr(importlib.import_module("models.sequential." + name), name)
@@ -81,7 +84,7 @@ def evaluate(row, corpus, opts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=[*DATA, "all"], default="grocery")
-    parser.add_argument("--method", choices=[*MODELS, "all"], default="all")
+    parser.add_argument("--method", choices=[*MODELS, CONTROL, "all"], default="all")
     parser.add_argument("--seed", choices=["2024", "2025", "2026", "all"], default="2024")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--backend", choices=["torch", "mamba2"], default="torch")

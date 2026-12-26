@@ -4,6 +4,16 @@
 
 假设用户长期浏览咖啡，最近连续查看几种茶，期间只点过一次耳机。茶与早期兴趣差异大，但近期有多次相似行为相互支持。耳机同样新颖，近期却缺少相似行为。模型会优先降低这一次点击的权重，随后再决定整段近期行为在推荐中占多大比重。
 
+## 主方法与权重
+
+本版的 `tr-ssd4rec` 采用**单表动态参考（Dynamic-Detach）**。最近 5 次交互构成近期窗口，早期和近期序列共享双向编码器。历史不超过 5 条时直接编码完整序列。每次前向计算都读取当前物品嵌入，用未掩码历史计算偏离度、窗口内同伴支持度和整体重复支持度。只在计算这些统计量时截断梯度。历史编码与候选打分仍更新同一张嵌入表。
+
+- 编码前，对偏离早期偏好且缺少同伴支持的物品，按孤立程度将其嵌入平滑地向掩码向量衰减。
+- 编码后，根据两段表征的余弦距离与整体重复支持度修正门控，融合两段兴趣后与候选物品做内积。
+- 训练从同数据集、同种子的 SSD4Rec 最佳权重初始化。**评测单表模型只用一份 TR 权重**。冻结参考表的版本以 `tr-ssd4rec-frozen` 保留，旧命令别名 `token` 仍指向这一历史对照。
+
+[下载 8 份主方法权重](https://github.com/xbhmd0434/ssd4rec-rechorus/releases/tag/course-weights-2) · [下载基线、冻结对照和扩展数据](https://github.com/xbhmd0434/ssd4rec-rechorus/releases/tag/course-weights-1)
+
 ## 直接加载训练好的模型
 
 在仓库根目录运行。建议使用 Python 3.10 或 3.11 的独立环境。普通电脑用 CPU 即可，已有兼容的 PyTorch 时可跳过第一条命令。
@@ -14,7 +24,7 @@ python -m pip install -r requirements-reference.txt
 python scripts/evaluate.py
 ```
 
-默认在 Grocery 的 14,681 条测试样本上依次运行 GRU4Rec、SASRec、SSD4Rec 和 TR-SSD4Rec，随机种子为 2024。每个模型都重新对 100 个候选物品打分。以 NDCG@10 为例，原版 SSD4Rec 和 TR-SSD4Rec 的记录分别为 **0.300617** 和 **0.305786**。下文主实验表报告三个种子的均值。
+默认在 Grocery 的 14,681 条测试样本上依次运行 GRU4Rec、SASRec、SSD4Rec 和 TR-SSD4Rec，随机种子为 2024。每个模型都重新对 100 个候选物品打分。以 NDCG@10 为例，原版 SSD4Rec 和 TR-SSD4Rec 的记录分别为 **0.300617** 和 **0.305387**。下文主实验表报告三个种子的均值。
 
 | 数据集 | 可加载模型 | 种子 | 权重数 |
 |---|---|---|---:|
@@ -23,7 +33,7 @@ python scripts/evaluate.py
 | Beauty | SSD4Rec、TR-SSD4Rec | 2024 | 2 |
 | KuaiRand-Pure | SSD4Rec、TR-SSD4Rec | 2024 | 2 |
 
-首次执行时，脚本按需下载数据和本组训练的最佳权重，分别缓存到 `data/` 和 `checkpoints/`。评测 TR-SSD4Rec 时还会自动取得同一数据集、同一种子的 SSD4Rec 权重，用于读取冻结的物品向量。所有文件均根据 [校验清单](benchmarks/assets.json) 检查 SHA-256。可从 [GitHub Release](https://github.com/xbhmd0434/ssd4rec-rechorus/releases/tag/course-weights-1) 单独下载权重和两个扩展数据包，将 `.pt` 放在 `checkpoints/`，两个 `*-splits.zip` 放在 `data/raw/`。
+脚本按需下载数据和权重并核对 [SHA-256 清单](benchmarks/assets.json)。手动下载时，保留附件原名，把 `.pt` 放在 `checkpoints/`，把两个扩展数据包 `*-splits.zip` 放在 `data/raw/`。主方法文件名包含 `-tr-ssd4rec-dynamic-`，与旧版缓存分开。上表的 28 份权重包括 20 份基线与 8 份主方法权重，冻结对照另计。
 
 ```bash
 # 复算两个主数据集的三种子均值
@@ -34,8 +44,14 @@ python scripts/evaluate.py --dataset ml1m --seed all
 python scripts/evaluate.py --dataset beauty
 python scripts/evaluate.py --dataset kuairand
 
-# 一次评测所有 28 份权重
+# 一次评测全部 28 份基线和主方法权重
 python scripts/evaluate.py --dataset all --seed all
+
+# 只评测 8 份单表主方法权重
+python scripts/evaluate.py --dataset all --seed all --method tr-ssd4rec
+
+# 复查旧版冻结对照，自动配对同种子的 SSD4Rec
+python scripts/evaluate.py --dataset all --seed all --method tr-ssd4rec-frozen
 ```
 
 用 `--method tr-ssd4rec` 可单独测改进模型，`--list` 列出权重。缓存完整后加 `--offline` 可断网运行。输出包括 NDCG@10、HR@10、NDCG@20、HR@20 和本次 NDCG@10 相对原记录的差值。模型评分来自当前推理，CSV 仅用于选择实验和对照指标。浮点运算和后端差异可能改变少数候选的次序。若需与原实验使用相同的 GPU 后端，按下文安装 CUDA 扩展并加 `--device cuda --backend mamba2`。
@@ -44,25 +60,36 @@ python scripts/evaluate.py --dataset all --seed all
 
 只查看已归档的指标、消融和验证记录时，运行 `python scripts/summarize.py`。该命令只使用 Python 标准库，不执行模型推理。
 
-下表为三个随机种子（2024、2025、2026）的平均测试 NDCG@10。最后一列比较 TR-SSD4Rec 与原版续训。两个数据集上，TR-SSD4Rec 的三个种子均优于同种子的原版续训。
+下表为测试集指标。Grocery 和 MovieLens-1M 取 2024、2025、2026 三个种子的算术均值。Beauty 和 KuaiRand-Pure 仅运行种子 2024。最后一列以原版 SSD4Rec 的 NDCG@10 为基准，使用未舍入数值计算。
+
+| 数据集 | SSD4Rec NDCG@10 | TR NDCG@10 | TR HR@10 | TR NDCG@20 | TR HR@20 | NDCG@10 相对提升 |
+|---|---:|---:|---:|---:|---:|---:|
+| Grocery | 0.297183 | **0.303546** | 0.456985 | 0.331294 | 0.567287 | +2.14% |
+| MovieLens-1M | 0.453149 | **0.458584** | 0.705364 | 0.493885 | 0.844398 | +1.20% |
+| Beauty | 0.276405 | **0.286464** | 0.441533 | 0.316544 | 0.561061 | +3.64% |
+| KuaiRand-Pure | 0.571049 | **0.574470** | 0.850152 | 0.598233 | 0.943050 | +0.60% |
+
+### 基线与续训对照
 
 | 数据集 | GRU4Rec | SASRec | SSD4Rec | 原版续训 | TR-SSD4Rec | 相对续训 |
 |---|---:|---:|---:|---:|---:|---:|
-| Grocery | 0.297831 | **0.317011** | 0.297183 | 0.298962 | 0.303125 | +1.39% |
-| MovieLens-1M | 0.444609 | 0.437523 | 0.453149 | 0.455865 | **0.458736** | +0.63% |
+| Grocery | 0.297831 | **0.317011** | 0.297183 | 0.298962 | 0.303546 | +1.53% |
+| MovieLens-1M | 0.444609 | 0.437523 | 0.453149 | 0.455865 | **0.458584** | +0.60% |
 
-Grocery 上 SASRec 的 NDCG@10 最高。原版续训和 TR-SSD4Rec 从同一数据集、同一种子的 SSD4Rec 最佳权重出发，分别重建 Adam 优化器。两组在 Grocery 上各累计训练 41 轮。在 MovieLens-1M 上，TR-SSD4Rec 累计训练 87 轮，原版续训为 44 轮，结果不能说明等更新次数下的优劣。
+原版续训和 TR-SSD4Rec 从同一数据集、同一种子的 SSD4Rec 最佳权重出发，分别重建 Adam 优化器。两者均最多训练 40 轮，连续 8 轮验证集 NDCG@10 未改善时停止。Grocery 上两者累计分别训练 41 和 36 轮，MovieLens-1M 上为 44 和 87 轮。因此相对续训的提升也包含实际训练轮数差异的影响。
 
 每个最终模型按验证 NDCG@10 选模后评测一次测试集。每条样本包含一个正例和 99 个固定负候选，同分时负例排在正例前。原论文使用 RecBole 和交叉熵，本实现采用 ReChorus 的数据与训练协议，绝对指标不宜跨协议直接比较。
 
-## 扩展实验结果
+### 冻结参考表对照
 
-两个扩展数据集各运行种子 2024 一次，只比较原版和改进模型。下表为测试集 NDCG@10，四项指标见 [扩展实验记录](benchmarks/extensions.csv)。
+| 数据集 | 冻结版 NDCG@10 | 单表动态版 NDCG@10 | 动态版相对冻结版 |
+|---|---:|---:|---:|
+| Grocery | 0.303125 | 0.303546 | +0.139% |
+| MovieLens-1M | 0.458736 | 0.458584 | −0.033% |
+| Beauty | 0.286561 | 0.286464 | −0.034% |
+| KuaiRand-Pure | 0.574585 | 0.574470 | −0.020% |
 
-| 数据集 | 测试样本 | SSD4Rec | TR-SSD4Rec | 相对提升 |
-|---|---:|---:|---:|---:|
-| Beauty | 22,363 | 0.276405 | **0.286561** | +3.67% |
-| KuaiRand-Pure | 23,951 | 0.571049 | **0.574585** | +0.62% |
+动态版省去了额外的物品表。两种方法的指标差距较小，变化方向因数据集而异。Grocery 的三个动态版检查点导出时仅移除了历史格式中未参与计算的参考缓存，保留全部训练参数。
 
 ## 代码与数据
 
@@ -73,12 +100,13 @@ Grocery 上 SASRec 的 NDCG@10 最高。原版续训和 TR-SSD4Rec 从同一数�
 | [SSD4RecRepeat.py](src/models/sequential/SSD4RecRepeat.py) | 仅保留重复感知门控的消融模型 |
 | [train.py](src/train.py) · [finetune.py](src/finetune.py) | 从头训练、载入同一基线权重与核对 SHA-256 |
 | [scripts/](scripts/) | 准备数据、运行实验、汇总结果和独立复核预测 |
-| [test.csv](benchmarks/test.csv) · [validation.csv](benchmarks/validation.csv) | 两个主数据集的 42 行测试记录和 MovieLens-1M 的 15 行验证记录 |
+| [test.csv](benchmarks/test.csv) · [validation.csv](benchmarks/validation.csv) | 两个主数据集的 48 行测试记录和 MovieLens-1M 冻结版的 15 行验证记录 |
+| [extensions.csv](benchmarks/extensions.csv) | Beauty 和 KuaiRand-Pure 的基线、冻结版及单表版记录 |
 | [tests/](tests/) | 检查模型、后端、评测规则及各实验配置 |
 
 ## Grocery 消融实验
 
-下表对应报告表 5。所有方法均从同一个种子对应的原版权重开始第二阶段训练。逐项加权根据近期五次行为中的新颖度和同伴支持度调整输入向量。门控正项提升有重复证据的近期片段权重，负项降低证据较弱的近期片段权重。
+下表为采用冻结参考表的历史消融，便于单独比较逐项加权与门控设计。所有方法均从同一个种子对应的原版权重开始第二阶段训练。逐项加权根据近期五次行为中的新颖度和同伴支持度调整输入向量。门控正项提升有重复证据的近期片段权重，负项降低证据较弱的近期片段权重。
 
 | 方法 | `--method` | 逐项加权 | 重复修正 | NDCG@10 |
 |---|---|:---:|---|---:|
@@ -87,7 +115,7 @@ Grocery 上 SASRec 的 NDCG@10 最高。原版续训和 TR-SSD4Rec 从同一数�
 | 仅正向修正 | `positive-gate` | 关 | 正项 | 0.300022 |
 | 重复感知门控 | `repeat-gate` | 关 | 正项与负项 | 0.300123 |
 | 逐项加权与正向修正 | `weighted-positive` | 开 | 正项 | 0.302710 |
-| TR-SSD4Rec | `tr-ssd4rec` | 开 | 正项与负项 | **0.303125** |
+| 冻结版 TR-SSD4Rec | `tr-ssd4rec-frozen` | 开 | 正项与负项 | **0.303125** |
 
 相同门控下，加入逐项加权使 NDCG@10 从 0.300123 提升到 0.303125。保留逐项加权后，加入门控负项的增量为 0.000415。两者均为三种子均值之差。
 
@@ -122,7 +150,7 @@ python scripts/verify_results.py results/mamba2/grocery/2024/tr-ssd4rec
 - 用 `--method gru4rec` 或 `--method sasrec` 从头训练另外两个基线。将数据集换成 `--dataset ml1m` 可复现 MovieLens-1M 主实验，三个种子分别运行。
 - 原实验在种子 2024 上复用了调参阶段选出的六份基线权重。训练命令使用选定的超参数重新训练基线。使用已发布权重直接评测时请运行 `scripts/evaluate.py`。
 - 在 Beauty 或 KuaiRand-Pure 上，将上述数据集替换为 `beauty` 或 `kuairand`，依次运行 `ssd4rec` 和 `tr-ssd4rec` 两步即可。
-- Grocery 的六组消融使用表中的方法名。各组共用同种子的原版 `best.pt`。需要重复证据的模型还用该权重提供冻结物品向量。
+- 复现 Grocery 的六组历史消融时使用表中的方法名。各组共用同种子的原版 `best.pt`。需要重复证据的模型还用该权重提供冻结物品向量。
 - 正式实验使用 `--backend mamba2`。通过 `--backend torch --gpu ""` 可在 CPU 上检查参考实现。硬件和内核差异可能引起数值变化。
 - 每组输出保存在 `results/<后端>/<数据集>/<种子>/<方法>/`，包括配置、指标、最佳权重和测试预测。目标目录已存在时入口会停止。
 - 运行 `python -m unittest discover -s tests` 检查实现。CUDA 测试需要相应的 GPU 和扩展库。
