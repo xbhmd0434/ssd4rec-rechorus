@@ -152,7 +152,7 @@ class TRSSD4Rec(SSD4RecRepeat):
         parser.add_argument('--window_k_min', type=int, default=3)
         parser.add_argument('--window_k_max', type=int, default=10)
         parser.add_argument('--window_min_history', type=int, default=0,
-                            help='0 preserves the legacy threshold; window study uses 15.')
+                            help='0 uses the standard split rule. The k5_t12 validation variant uses 12.')
         parser.add_argument('--window_min_early', type=int, default=1)
         return parser
 

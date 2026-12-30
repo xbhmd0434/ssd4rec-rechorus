@@ -12,6 +12,8 @@ from summarize import METRICS
 
 MODELS = ("gru4rec", "sasrec", "ssd4rec", "tr-ssd4rec")
 CONTROL = "tr-ssd4rec-frozen"
+LENGTH_COLUMNS = ("rows_L<=5", "NDCG@10_L<=5", "rows_L>5", "NDCG@10_L>5")
+RANK_COLUMNS = ("rank_1", "rank_2-3", "rank_4-10")
 
 
 def select(dataset, method, seed):
@@ -38,7 +40,42 @@ def select(dataset, method, seed):
     return selected
 
 
-def evaluate(row, corpus, opts):
+def slice_scores(predictions, dataset, *, by_length, rank_bands):
+    """Aggregate the same test rows as CourseRunner, counting ties against the target."""
+    import numpy as np
+
+    ranks = (predictions >= predictions[:, :1]).sum(axis=1)
+    scores = {}
+    if by_length:
+        # SequentialModel.Dataset drops empty histories, then keeps the last history_max events.
+        lengths = np.asarray(dataset.data["position"], dtype=np.int64)
+        if lengths.shape != ranks.shape or np.any(lengths < 1):
+            raise ValueError("Expected one positive history length per prediction.")
+        if dataset.model.history_max > 0:
+            lengths = np.minimum(lengths, dataset.model.history_max)
+        ndcg = (ranks <= 10) / np.log2(ranks + 1)
+        for label, mask in (("L<=5", lengths <= 5), ("L>5", lengths > 5)):
+            scores["rows_" + label] = int(mask.sum())
+            scores["NDCG@10_" + label] = float(ndcg[mask].mean()) if mask.any() else None
+    if rank_bands:
+        for column, (low, high) in zip(RANK_COLUMNS, ((1, 1), (2, 3), (4, 10))):
+            scores[column] = float(((ranks >= low) & (ranks <= high)).mean())
+    return scores
+
+
+def slice_fields(columns, group):
+    """Average unrounded metrics across seeds, retaining the shared split size."""
+    for column in columns:
+        values = [scores[column] for scores in group]
+        if column.startswith("rows_"):
+            if len(set(values)) != 1:
+                raise ValueError(f"Different test counts across seeds for {column}")
+            yield str(values[0])
+        else:
+            yield "NA" if values[0] is None else f"{mean(values):.6f}"
+
+
+def predict(row, corpus, opts):
     import torch
     from helpers.CourseRunner import CourseRunner
     from helpers.SeqReader import SeqReader
@@ -77,7 +114,16 @@ def evaluate(row, corpus, opts):
     predictions = runner.predict(dataset)
     if predictions.shape != (len(dataset), 100):
         raise ValueError(f"Unexpected test matrix: {predictions.shape}")
+    return corpus, dataset, runner, predictions
+
+
+def evaluate(row, corpus, opts):
+    corpus, dataset, runner, predictions = predict(row, corpus, opts)
     scores = runner.evaluate_method(predictions, [10, 20], ["NDCG", "HR"])
+    by_length = getattr(opts, "by_length", False)
+    rank_bands = getattr(opts, "rank_bands", False)
+    if by_length or rank_bands:
+        scores.update(slice_scores(predictions, dataset, by_length=by_length, rank_bands=rank_bands))
     return corpus, scores, len(dataset)
 
 
@@ -92,6 +138,10 @@ def main():
     parser.add_argument("--data-root", type=Path, default=ROOT / "data")
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--batch-size", type=int)
+    parser.add_argument("--by-length", action="store_true",
+                        help="Report row counts and NDCG@10 for effective histories L<=5 and L>5.")
+    parser.add_argument("--rank-bands", action="store_true",
+                        help="Report fractions of all test rows ranked 1, 2-3 and 4-10 (sum to HR@10).")
     parser.add_argument("--offline", action="store_true", help="Do not download files.")
     parser.add_argument("--list", action="store_true", help="List released files, then exit.")
     opts = parser.parse_args()
@@ -111,7 +161,8 @@ def main():
     if opts.device == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA is not available")
     prev, corpus, grouped = None, None, {}
-    print("dataset", "method", "seed", "rows", *METRICS, "delta_NDCG@10_vs_record", sep="\t")
+    columns = (LENGTH_COLUMNS if opts.by_length else ()) + (RANK_COLUMNS if opts.rank_bands else ())
+    print("dataset", "method", "seed", "rows", *METRICS, "delta_NDCG@10_vs_record", *columns, sep="\t")
     for row in rows:
         ds, method, seed = row["dataset"], row["method"], row["seed"]
         if ds != prev:
@@ -121,11 +172,12 @@ def main():
         grouped.setdefault((ds, method), []).append(scores)
         delta = scores["NDCG@10"] - float(row["NDCG@10"])
         print(ds, method, seed, size, *(f"{scores[k]:.6f}" for k in METRICS),
-              f"{delta:+.8f}", sep="\t", flush=True)
+              f"{delta:+.8f}", *slice_fields(columns, [scores]), sep="\t", flush=True)
     for (ds, method), group in grouped.items():
         if len(group) == 3:
             print(ds, method, "mean", "3 seeds",
-                  *(f"{mean(s[k] for s in group):.6f}" for k in METRICS), sep="\t")
+                  *(f"{mean(s[k] for s in group):.6f}" for k in METRICS),
+                  *(["-"] if columns else []), *slice_fields(columns, group), sep="\t")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 from typing import List, Dict, NoReturn, Any
 
+from .candidates import parse_candidates
+
 
 def init_seed(seed):
 	random.seed(seed)
@@ -45,9 +47,8 @@ def check(check_list: List[tuple]) -> NoReturn:
 
 
 def eval_list_columns(df: pd.DataFrame) -> pd.DataFrame:
-	for col in df.columns:
-		if pd.api.types.is_string_dtype(df[col]):
-			df[col] = df[col].apply(lambda x: eval(str(x)))  # some list-value columns
+	if 'neg_items' in df.columns:
+		df['neg_items'] = df['neg_items'].map(parse_candidates)
 	return df
 
 

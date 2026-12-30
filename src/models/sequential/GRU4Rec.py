@@ -6,9 +6,8 @@
 Reference:
 	"Session-based Recommendations with Recurrent Neural Networks"
 	Hidasi et al., ICLR'2016.
-CMD example:
-	python main.py --model_name GRU4Rec --emb_size 64 --hidden_size 128 --lr 1e-3 --l2 1e-4 --history_max 20 \
-	--dataset 'Grocery_and_Gourmet_Food'
+Preview from repository root:
+	python scripts/run_experiment.py --dataset grocery --method gru4rec --seed 2024
 """
 
 import torch

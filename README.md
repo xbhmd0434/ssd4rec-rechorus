@@ -78,7 +78,18 @@ python scripts/evaluate.py --dataset all --seed all --method tr-ssd4rec-frozen
 
 原版续训和 TR-SSD4Rec 从同一数据集、同一种子的 SSD4Rec 最佳权重出发，分别重建 Adam 优化器。两者均最多训练 40 轮，连续 8 轮验证集 NDCG@10 未改善时停止。Grocery 上两者累计分别训练 41 和 36 轮，MovieLens-1M 上为 44 和 87 轮。因此相对续训的提升也包含实际训练轮数差异的影响。
 
-每个最终模型按验证 NDCG@10 选模后评测一次测试集。每条样本包含一个正例和 99 个固定负候选，同分时负例排在正例前。原论文使用 RecBole 和交叉熵，本实现采用 ReChorus 的数据与训练协议，绝对指标不宜跨协议直接比较。
+每个最终模型按验证 NDCG@10 选模后评测一次测试集。每条记录包含一个正例和 99 个固定负候选位，同分时负例排在正例前。指标先按记录平均，再对种子取算术平均。原论文使用 RecBole 和交叉熵，本实现采用 ReChorus 的数据与训练协议，绝对指标不宜跨协议直接比较。
+
+### 复算前十名次分布与历史长度分组
+
+```bash
+python scripts/evaluate.py --dataset grocery --seed all --by-length --rank-bands
+python scripts/evaluate.py --dataset ml1m --seed all --rank-bands
+```
+
+`--rank-bands` 给出第 1 名、第 2–3 名和第 4–10 名占全部测试记录的比例，三项之和为 HR@10。输出为 0 到 1 的小数，绘图时乘以 100，独立舍入可能造成尾差。
+
+`--by-length` 按截断后输入长度统计每组的测试记录数和 NDCG@10。三个种子共用同一测试划分，记录数只计一次。Grocery 上，历史长度不超过 5 的 6,724 条记录中，原版和单表版分别为 0.258252 和 0.259540。其余 7,957 条分别为 0.330081 和 0.340732。短历史绕过新增模块，第二阶段仍更新共享骨干。
 
 ### 冻结参考表对照
 
@@ -90,6 +101,8 @@ python scripts/evaluate.py --dataset all --seed all --method tr-ssd4rec-frozen
 | KuaiRand-Pure | 0.574585 | 0.574470 | −0.020% |
 
 动态版省去了额外的物品表。两种方法的指标差距较小，变化方向因数据集而异。Grocery 的三个动态版检查点导出时仅移除了历史格式中未参与计算的参考缓存，保留全部训练参数。
+
+在 Grocery 上运行 `python scripts/paired_ci.py` 可使用已发布的权重复算动态版减冻结版的 NDCG@10 差值。每位测试用户一条记录，先对同一用户的三个种子求平均差，再按用户配对重抽 10,000 次（随机种子 20261224）。均差为 +0.000421，百分位法 95% 区间为 [−0.000453, 0.001299]。区间只反映固定训练种子下的用户抽样不确定性，不能据此断言两种方法等价。
 
 ## 代码与数据
 
@@ -117,7 +130,7 @@ python scripts/evaluate.py --dataset all --seed all --method tr-ssd4rec-frozen
 | 逐项加权与正向修正 | `weighted-positive` | 开 | 正项 | 0.302710 |
 | 冻结版 TR-SSD4Rec | `tr-ssd4rec-frozen` | 开 | 正项与负项 | **0.303125** |
 
-相同门控下，加入逐项加权使 NDCG@10 从 0.300123 提升到 0.303125。保留逐项加权后，加入门控负项的增量为 0.000415。两者均为三种子均值之差。
+相同门控下，加入逐项加权使 NDCG@10 从 0.300123 提升到 0.303125。保留逐项加权后，加入门控负项的增量为 0.000415。两者均为三种子均值之差。各变体在三个种子上分别训练 15、12、14 轮，合计 41 轮。自行复训后，运行 `python scripts/paired_ci.py --runs <左侧运行目录> <右侧运行目录>` 可用同一训练种子的两份 Grocery 预测复算左减右的配对区间。两侧均需包含 `config.json` 和 `test_predictions.npz`。
 
 ## 安装与准备数据
 
@@ -129,18 +142,19 @@ python -m pip install -r requirements-reference.txt
 python -m pip install causal-conv1d==1.4.0 mamba-ssm==2.2.2 --no-build-isolation
 ```
 
-单独准备数据可运行 `python scripts/artifacts.py --dataset all`，也可将 `all` 改为单个数据集名。数据校验失败时会停止并保留已有文件。可用 `--data-root` 指定一个空目录重试。
+单独准备数据可运行 `python scripts/artifacts.py --dataset all`，也可将 `all` 改为单个数据集名。各划分校验通过后，脚本按本地文件实际字节生成 `data/manifests/<数据集目录名>.json`，供结果验证使用。已有完整缓存缺清单时，可加 `--offline` 补齐。校验失败会保留已有文件，先排查数据版本或换行符差异，也可用 `--data-root` 指定空目录重试。
 
 - **Grocery** 取自 [ReChorus 固定版本](https://github.com/THUwangcy/ReChorus/tree/c164ec4303cc20ddcfbd1b57de366a481811d1e5/data/Grocery_and_Gourmet_Food)。保留原始划分和重复负候选。校验兼容 GitHub 的 LF 和原实验的 CRLF 换行。
-- **MovieLens-1M** 从 [GroupLens](https://grouplens.org/datasets/movielens/1m/) 下载到本地，请遵守[使用条款](https://files.grouplens.org/datasets/movielens/ml-1m-README.txt)。保留评分不低于 4 的交互，迭代过滤交互不足五次的用户和物品，按全局日期跨度的 80% 和 90% 划分，排除评估阶段的冷启动项。
+- **MovieLens-1M** 从 [GroupLens](https://grouplens.org/datasets/movielens/1m/) 下载到本地，请遵守[使用条款](https://files.grouplens.org/datasets/movielens/ml-1m-README.txt)。按 [ReChorus 的预处理协议](https://github.com/THUwangcy/ReChorus/blob/c164ec4303cc20ddcfbd1b57de366a481811d1e5/data/MovieLens_1M/MovieLens-1M.ipynb) 保留评分不低于 4 的交互，划分前迭代执行五核过滤，按全局日期跨度的 80% 和 90% 划分，剔除冷启动用户和物品。本实现按数字顺序重编号，并固定负采样算法与种子。测试集共 226 人的 2,877 条记录，历史按时间滚动更新，前缀长度中位数为 180，模型最多取最近 100 条。
 - **Beauty 和 KuaiRand-Pure** 使用 [SSD4Rec 作者提供的交互文件](https://github.com/ZhangYifeng1995/SSD4Rec/tree/bdbfe5193f3a6697bb6ee0699ab43386d80c6198/dataset)。迭代过滤至每位用户和每个物品都至少有五次交互。同一时刻的行为保持原文件顺序，每位用户最后两次交互分别用于验证和测试。两阶段均从用户未交互的物品中固定抽取 99 个不同负例。发布包使用重新编号的用户和物品，`time` 表示用户内的行为次序，保留各阶段物品顺序和候选。模型只使用行为顺序。若需从作者文件重建原始划分，可执行 `python scripts/artifacts.py --dataset beauty --from-source --data-root data-source`，将 `beauty` 换为 `kuairand` 即可处理另一组。评测时相应加上 `--data-root data-source`。
 - 数据来源包括 McAuley 等人的 [Amazon Reviews](https://cseweb.ucsd.edu/~jmcauley/datasets/amazon/links.html) 和 Gao 等人的 [KuaiRand](https://kuairand.com/)（[Zenodo 数据版本](https://zenodo.org/records/10439422)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。数据适用各自来源条款。
 
 ## 从头训练
 
-[实验入口](scripts/run_experiment.py) 默认只打印命令。加入 `--run` 才会启动训练。以下命令先训练原版，再分别从原版最佳权重启动续训和 TR-SSD4Rec，最后用保存的预测复核改进模型的指标。
+[实验入口](scripts/run_experiment.py) 默认只打印命令。加入 `--run` 后先离线核验仓库下的 `data/`，通过后才启动训练。以下命令先训练原版，再分别从原版最佳权重启动续训和 TR-SSD4Rec，最后用保存的预测复核改进模型的指标。两阶段分别最多训练 200 和 40 轮，早停耐心值为 10 和 8。SSD4Rec 系列主数据集的随机掩码率为 0.1，扩展集为 0.2。
 
 ```bash
+python scripts/artifacts.py --dataset grocery
 python scripts/run_experiment.py --dataset grocery --method ssd4rec --seed 2024 --run
 python scripts/run_experiment.py --dataset grocery --method ssd4rec-continue --seed 2024 --run
 python scripts/run_experiment.py --dataset grocery --method tr-ssd4rec --seed 2024 --run
@@ -154,6 +168,20 @@ python scripts/verify_results.py results/mamba2/grocery/2024/tr-ssd4rec
 - 正式实验使用 `--backend mamba2`。通过 `--backend torch --gpu ""` 可在 CPU 上检查参考实现。硬件和内核差异可能引起数值变化。
 - 每组输出保存在 `results/<后端>/<数据集>/<种子>/<方法>/`，包括配置、指标、最佳权重和测试预测。目标目录已存在时入口会停止。
 - 运行 `python -m unittest discover -s tests` 检查实现。CUDA 测试需要相应的 GPU 和扩展库。
+
+### MovieLens-1M 窗口验证
+
+先准备 `ml1m` 数据，训练同一后端、同一随机种子的原版 SSD4Rec。下面以 2024 为例，完整比较还需分别运行 2025 和 2026。
+
+```bash
+python scripts/artifacts.py --dataset ml1m
+python scripts/run_experiment.py --dataset ml1m --method ssd4rec --seed 2024 --run
+for variant in k3 k5 k7 k5_t12; do
+  python scripts/run_experiment.py --dataset ml1m --method tr-ssd4rec-frozen --seed 2024 --validation-variant "$variant" --run
+done
+```
+
+四组均采用冻结参考表。前三组在历史长度超过窗口宽度时分段，最后一组取最近 5 条且要求历史长度至少为 12。入口统一使用 `tune` 模式，仅按验证集选模，不进行测试集推理。读取 `results/mamba2/ml1m/2024/validation/<变体>/metrics.json` 中的 `dev` 指标。历史 `k5` 使用冻结版正式运行的验证记录。`validation.csv` 中的 `k5_aux` 另加了辅助损失，仅保留归档指标，不属于上述四个窗口设置。
 
 ## 来源与许可
 

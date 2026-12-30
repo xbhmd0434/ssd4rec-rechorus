@@ -3,6 +3,7 @@ import argparse
 import hashlib
 from http.client import IncompleteRead
 import json
+import os
 from pathlib import Path
 import ssl
 from tempfile import TemporaryDirectory
@@ -23,7 +24,8 @@ MOVIELENS = "https://files.grouplens.org/datasets/movielens/ml-1m.zip"
 ML_SHA256 = "a6898adb50b9ca05aa231689da44c217cb524e7ebd39d264c56e2832f2c54e20"
 
 
-def verify(path, expected, grocery=False):
+def _verified_digest(path, expected, grocery=False):
+    """Return the actual file digest, even when a pinned CRLF hash accepts LF."""
     h = hashlib.sha256()
     with path.open("rb") as source:
         for block in iter(lambda: source.read(1024 * 1024), b""):
@@ -33,8 +35,13 @@ def verify(path, expected, grocery=False):
             # The recorded Windows checkout used CRLF. GitHub serves the same TSV with LF.
             raw = path.read_bytes()
             if b"\r" not in raw and hashlib.sha256(raw.replace(b"\n", b"\r\n")).hexdigest() == expected:
-                return path
+                return hashlib.sha256(raw).hexdigest()
         raise ValueError(f"SHA-256 mismatch: {path}. Expected {expected}.")
+    return expected
+
+
+def verify(path, expected, grocery=False):
+    _verified_digest(path, expected, grocery)
     return path
 
 
@@ -86,13 +93,54 @@ def checkpoint(directory, ds, method, seed, offline=False):
     raise ValueError(f"No matching experiment for {key}")
 
 
+def _publish_new(pending, target):
+    # Windows rename fails if the destination exists. POSIX rename would overwrite it.
+    if os.name == "nt":
+        pending.rename(target)
+    else:
+        target.hardlink_to(pending)
+
+
+def _ensure_manifest(folder, digests, details=None):
+    """Publish verified split hashes once, retaining richer source-preparation metadata."""
+    target = folder.parent / "manifests" / (folder.name + ".json")
+
+    def check(payload):
+        try:
+            record = json.loads(payload)
+            recorded = {key: record["files"][key]["sha256"] for key in digests}
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"Invalid dataset manifest: {target}") from exc
+        if record.get("dataset", folder.name) != folder.name:
+            raise ValueError(f"Dataset name mismatch in {target}")
+        for name, sha in digests.items():
+            if recorded[name] != sha:
+                raise ValueError(f"Manifest SHA-256 mismatch for {name} in {target}")
+
+    if not target.exists():
+        if details is None:
+            files = {name: {"sha256": sha} for name, sha in digests.items()}
+            details = (json.dumps({"dataset": folder.name, "files": files}, indent=2) + "\n").encode()
+        check(details)
+        target.parent.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            pending = Path(tmp) / target.name
+            pending.write_bytes(details)
+            # Atomically create without overwriting a concurrent writer's detailed manifest.
+            try:
+                _publish_new(pending, target)
+            except FileExistsError:
+                pass
+    check(target.read_bytes())
+
+
 def ensure_data(data, ds, offline=False, from_source=False):
     folder = data / DATA[ds]
     hashes = MANIFEST["splits"][ds]
+    details = None
     if ds == "grocery":
         for split, sha in hashes.items():
             fetch(folder / (split + ".csv"), f"{GROCERY}/{split}.csv", sha, offline, grocery=True)
-        return folder
     elif ds in EXTENSIONS and not folder.exists() and not from_source:
         package = MANIFEST["packages"][ds]
         name = f"{ds}-splits.zip"
@@ -121,17 +169,15 @@ def ensure_data(data, ds, offline=False, from_source=False):
                 prepare(source, cache, DATA[ds])
             for split, sha in hashes.items():
                 verify(cache / DATA[ds] / (split + ".csv"), sha)
+            details = (cache / "manifests" / (DATA[ds] + ".json")).read_bytes()
             (cache / DATA[ds]).rename(folder)
-            manifest = data / "manifests" / (DATA[ds] + ".json")
-            manifest.parent.mkdir(exist_ok=True)
-            if not manifest.exists():
-                (cache / "manifests" / manifest.name).rename(manifest)
     if ds in EXTENSIONS and not from_source:
         compact = MANIFEST["packages"][ds]["splits"]
         if hashlib.sha256((folder / "train.csv").read_bytes()).hexdigest() == compact["train"]:
             hashes = compact
-    for split, sha in hashes.items():
-        verify(folder / (split + ".csv"), sha)
+    digests = {f"{split}.csv": _verified_digest(folder / f"{split}.csv", sha, grocery=ds == "grocery")
+               for split, sha in hashes.items()}
+    _ensure_manifest(folder, digests, details)
     return folder
 
 

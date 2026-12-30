@@ -23,6 +23,25 @@ def parse(cmd):
 
 
 class FinetuneTests(unittest.TestCase):
+    def test_dynamic_penalty_and_gate_gradients_and_short_fallback(self):
+        args, cls = parse(experiment.command("grocery", "tr-ssd4rec", 2024, "torch", ""))
+        args.device, args.warm_start = torch.device("cpu"), ""
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(11)
+            model = cls(args, SimpleNamespace(n_items=40, n_users=3)).eval()
+        out = model(dict(history_items=torch.tensor([[1, 2, 3, 4, 5, 0, 0], [1, 2, 3, 3, 4, 5, 6]]),
+                         lengths=torch.tensor([5, 7]), item_id=torch.tensor([[1, 2], [3, 4]])))
+        self.assertEqual(out["temporal_weights"][0].item(), 1.0)
+        torch.testing.assert_close(out["flat_token_retention"][:5], torch.ones(5))
+        self.assertFalse(out["repeat_support"].requires_grad)
+        self.assertTrue(out["interest_distance"].requires_grad)
+        torch.testing.assert_close(out["base_gate_logit"], torch.zeros(2, 1))
+        model.loss(out).backward()
+        for parameter in (model.repeat_positive_raw, model.repeat_negative_raw, model.repeat_token_penalty_raw):
+            torch.testing.assert_close(torch.nn.functional.softplus(parameter), torch.tensor(1.0))
+            self.assertTrue(torch.isfinite(parameter.grad).all())
+            self.assertGreater(parameter.grad.abs().item(), 0.0)
+
     def test_all_methods_share_the_exact_backbone(self):
         corpus = SimpleNamespace(n_items=40, n_users=6)
         with tempfile.TemporaryDirectory() as tmp, patch.object(experiment, "ROOT", Path(tmp)):

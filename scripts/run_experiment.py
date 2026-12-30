@@ -1,4 +1,4 @@
-"""Preview or run one SSD4Rec baseline, continuation or ablation."""
+"""Preview or run one SSD4Rec baseline, continuation, ablation or validation study."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -24,13 +24,15 @@ FINETUNING = {
 MODELS = BASELINES | FINETUNING
 # Accept the original report's short labels without exposing them as new runs.
 ALIASES = {"continue": "ssd4rec-continue", "v1": "repeat-gate", "token": "tr-ssd4rec-frozen"}
+# (window width, minimum history). k5_aux also changed the loss and is not a window comparison.
+VALIDATION_WINDOWS = {"k3": (3, 0), "k5": (5, 0), "k7": (7, 0), "k5_t12": (5, 12)}
 
 
 def canonical_method(value):
     return ALIASES.get(value, value)
 
 
-def settings(dataset, method, seed, backend, gpu, execute=False, reference=None):
+def settings(dataset, method, seed, backend, gpu, execute=False, reference=None, *, validation_variant=None):
     ml = dataset == "ml1m"
     phase2 = method in FINETUNING
     out = ROOT / "results" / backend / dataset / str(seed)
@@ -40,6 +42,11 @@ def settings(dataset, method, seed, backend, gpu, execute=False, reference=None)
                batch_size=128, eval_batch_size=128, history_max=100 if ml else 50,
                emb_size=64, num_workers=0, lr=0.0003, dropout=0.2, l2=0,
                mode="final", output_dir=out / method)
+    if validation_variant is not None:
+        if not ml or method != "tr-ssd4rec-frozen" or validation_variant not in VALIDATION_WINDOWS:
+            raise SystemExit("Window validation requires --dataset ml1m --method tr-ssd4rec-frozen "
+                             "and --validation-variant k3, k5, k7 or k5_t12. k5_aux uses an auxiliary loss.")
+        cfg.update(mode="tune", output_dir=out / "validation" / validation_variant)
     if execute and cfg["output_dir"].exists():
         raise SystemExit(f"Output exists. Review it before retrying: {cfg['output_dir']}")
     if method == "gru4rec":
@@ -76,26 +83,49 @@ def settings(dataset, method, seed, backend, gpu, execute=False, reference=None)
             if ml:
                 # Match the recorded config. The fixed window uses recent_k, not this ratio.
                 cfg["window_ratio"] = 0.1
+            if validation_variant is not None:
+                cfg["recent_k"], cfg["window_min_history"] = VALIDATION_WINDOWS[validation_variant]
+                cfg["window_min_early"] = 1
     return cfg
 
 
-def command(dataset, method, seed, backend, gpu, execute=False):
-    cfg = settings(dataset, method, seed, backend, gpu, execute)
+def command(dataset, method, seed, backend, gpu, execute=False, *, validation_variant=None):
+    cfg = settings(dataset, method, seed, backend, gpu, execute, validation_variant=validation_variant)
     runner = "finetune.py" if method in FINETUNING else "train.py"
     return [sys.executable, "-B", str(ROOT / "src" / runner),
             *(x for k, v in cfg.items() for x in ("--" + k, str(v)))]
+
+
+def preflight_data(dataset):
+    # The reader indexes all splits, including in tune mode. Never fetch or rebuild data here.
+    folder = ROOT / "data" / DATA[dataset]
+    missing = [name for name in ("train.csv", "dev.csv", "test.csv") if not (folder / name).is_file()]
+    if missing:
+        raise SystemExit(f"Missing {', '.join(missing)} in {folder}. "
+                         f"Prepare data first: python scripts/artifacts.py --dataset {dataset}")
+    from artifacts import ensure_data
+    try:
+        ensure_data(ROOT / "data", dataset, offline=True)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot verify {dataset} data: {exc}") from exc
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=DATA, default="grocery")
     parser.add_argument("--method", type=canonical_method, choices=MODELS, default="ssd4rec")
+    parser.add_argument("--validation-variant", choices=VALIDATION_WINDOWS,
+                        help="Dev-only MovieLens window study with --dataset ml1m --method tr-ssd4rec-frozen. "
+                             "Excludes the historical k5_aux auxiliary-loss experiment.")
     parser.add_argument("--seed", type=int, default=2024)
     parser.add_argument("--backend", choices=("torch", "mamba2"), default="mamba2")
     parser.add_argument("--gpu", default="0", help="Use an empty string with --backend torch for CPU.")
     parser.add_argument("--run", action="store_true", help="Start training. Default: preview only.")
     args = parser.parse_args()
-    cmd = command(args.dataset, args.method, args.seed, args.backend, args.gpu, args.run)
+    cmd = command(args.dataset, args.method, args.seed, args.backend, args.gpu, args.run,
+                  validation_variant=args.validation_variant)
+    if args.run:
+        preflight_data(args.dataset)
     print(shlex.join(cmd), flush=True)
     if args.run:
         subprocess.run(cmd, cwd=ROOT, check=True)

@@ -4,7 +4,7 @@
 independent padded sequences and chunked SSD contractions. It is useful on CPU
 and Windows CUDA, but its timings do not measure the official fused kernels.
 The architecture and initialization follow state-spaces/mamba v2.2.2. The
-original reference sources and Apache-2.0 license are in vendor_reference/.
+upstream source link and Apache-2.0 license are in vendor_reference/.
 """
 
 import copy
